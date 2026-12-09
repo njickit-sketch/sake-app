@@ -1,2 +1,1136 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#245D4C"><meta name="apple-mobile-web-app-title" content="酒量管理"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.json"><title>酒量・健康管理</title><style>body{font:18px system-ui;background:#f4f6f5;color:#18352d;max-width:650px;margin:auto;padding:16px}section{background:white;border-radius:16px;padding:16px;margin:12px 0}button,input,select{font:inherit;padding:12px;border:1px solid #b5c9c0;border-radius:10px;max-width:100%;box-sizing:border-box}button{background:#e5f1eb;color:#18352d;cursor:pointer} .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}h1{font-size:26px}h2{font-size:20px}small{display:block;color:#52665e}label{display:block;margin:10px 0}input[type=number]{width:110px} .big{font-size:42px;font-weight:bold}.warn{color:#a43d19} .bar{background:#397e69;height:15px;border-radius:4px} .line{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0} </style><h1>酒量・健康管理</h1><section><label>記録日 <input type=date id=day></label><div id=summary></div><div id=elapsed></div><p id=warning class=warn></p><label>今回の費用（円） <input id=cost type=number min=0 value=0></label><div class=grid id=buttons></div><details><summary>量・度数を指定して記録</summary><label>酒類 <input id=kind value="ワイン"></label><label>量 ml <input id=vol type=number min=0 value=120></label><label>度数 % <input id=abv type=number min=0 max=100 value=12></label><button onclick="custom()">追加</button></details><p><button onclick="rest()">飲酒なしを記録</button></p><div id=entries></div></section><section><h2>飲酒量の推移</h2><select id=period onchange="render()"><option value=7>直近7日</option><option value=30>直近30日</option><option value=365>直近365日</option></select><div id=stats></div><div id=chart></div></section><section><h2>血液検査・血圧</h2><label>検査日 <input type=date id=labdate></label><div id=labinputs></div><button onclick="saveLab()">検査結果を保存</button><div id=labs></div></section><section><h2>設定・バックアップ</h2><label>1日目標 g <input id=goal type=number min=1 value=20 onchange="settings()"></label><label>7日目標 g <input id=week type=number min=1 value=80 onchange="settings()"></label><button onclick="backup()">バックアップ保存</button><label>復元 <input type=file accept=".json,application/json" onchange="restore(event)"></label><small>記録はこのブラウザ内に保存されます。定期的にバックアップしてください。未記録日は休肝日に数えません。飲酒量は推定値であり、運転可否の判定には使用できません。</small></section><script>
-const $=id=>document.getElementById(id), date=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`, today=()=>date(new Date());let data={r:[],l:[],goal:20,week:80};try{data=JSON.parse(localStorage.getItem('sake-v1'))||data}catch(e){};function save(){try{localStorage.setItem('sake-v1',JSON.stringify(data))}catch(e){alert('保存できません。バックアップしてください。')}render()}$('day').value=$('labdate').value=today();$('goal').value=data.goal;$('week').value=data.week;$('day').onchange=render;const presets=[['ハイボール',30,40],['濃いハイボール',60,40],['ワイン 120ml',120,12],['ワイン 150ml',150,12],['ウイスキー',30,40],['ワイン半本',375,12]];presets.forEach(([n,v,a])=>{let b=document.createElement('button');b.textContent=n+' / '+(v*a*.008).toFixed(1)+'g';b.onclick=()=>add(n,v,a);$('buttons').append(b)});function add(n,v,a){if(!$('day').value||!Number.isFinite(v)||v<=0||!Number.isFinite(a)||a<=0||a>100)return alert('量・度数・日付を確認してください');data.r=data.r.filter(x=>!(x.d===$('day').value&&x.rest));data.r.push({d:$('day').value,n,g:v*a*.008,c:Math.max(0,+$('cost').value||0),t:Date.now()});$('cost').value=0;save()}function custom(){add($('kind').value,+$('vol').value,+$('abv').value)}function rest(){let d=$('day').value;if(data.r.some(x=>x.d===d))return alert('既に記録があります');data.r.push({d,n:'飲酒なし',g:0,c:0,rest:true});save()}const sum=(r,k='g')=>r.reduce((s,x)=>s+x[k],0),fmt=n=>n.toFixed(1);function range(n){let d=new Date($('day').value+'T12:00:00');return Array.from({length:n},(_,i)=>{let x=new Date(d);x.setDate(x.getDate()-n+1+i);return date(x)})}function node(parent,t){let p=document.createElement('div');p.textContent=t;parent.append(p);return p}function render(){let r=data.r.filter(x=>x.d===$('day').value),g=sum(r),w=sum(data.r.filter(x=>range(7).includes(x.d)));$('summary').innerHTML='<small>純アルコール量</small><div class="big">'+fmt(g)+' g</div>目標 '+data.goal+' g ／ 費用 '+sum(r,'c')+' 円';$('warning').textContent=g>=data.goal?'本日の目標に達しました。水や炭酸水に切り替えましょう。':w>=data.week?'直近7日の目標に達しました。':'';$('entries').replaceChildren();r.forEach(x=>{let p=node($('entries'),x.n+' '+fmt(x.g)+'g');p.className='line';let b=document.createElement('button');b.textContent='取消';b.onclick=()=>{data.r=data.r.filter(y=>y!==x);save()};p.append(b)});let days=range(+$('period').value),rr=data.r.filter(x=>days.includes(x.d));$('stats').textContent='合計 '+fmt(sum(rr))+'g ／ 費用 '+sum(rr,'c')+'円 ／ 休肝日 '+new Set(rr.filter(x=>x.rest).map(x=>x.d)).size+'日 ／ 未記録 '+(days.length-new Set(rr.map(x=>x.d)).size)+'日';$('chart').replaceChildren();let groups=days.length===365?Array.from({length:Math.ceil(days.length/30)},(_,i)=>days.slice(i*30,i*30+30)):days.map(d=>[d]);let vals=groups.map(ds=>sum(rr.filter(x=>ds.includes(x.d))));groups.forEach((ds,i)=>{let p=node($('chart'),ds[0].slice(5)+(ds.length>1?'〜'+ds.at(-1).slice(5):'')+'　'+fmt(vals[i])+'g');let b=document.createElement('div');b.className='bar';b.style.width=(100*vals[i]/Math.max(20,...vals))+'%';p.append(b)});$('labs').replaceChildren();data.l.forEach(x=>node($('labs'),x.d+'　'+Object.entries(x.v).map(([k,v])=>k+': '+v).join(' / ')));tick()}function tick(){let r=data.r.filter(x=>x.d===today()&&x.t&&!x.rest);$('elapsed').textContent=$('day').value===today()&&r.length?'飲酒記録開始から '+Math.floor((Date.now()-Math.min(...r.map(x=>x.t)))/60000)+'分':''}setInterval(tick,30000);let fields=['γ-GTP (U/L)','AST (U/L)','ALT (U/L)','HbA1c (%)','中性脂肪 (mg/dL)','尿酸 (mg/dL)','収縮期血圧 (mmHg)','拡張期血圧 (mmHg)'];fields.forEach((f,i)=>{let l=document.createElement('label');l.textContent=f+' ';let x=document.createElement('input');x.type='number';x.min=0;x.step='any';x.id='lab'+i;l.append(x);$('labinputs').append(l)});function saveLab(){let v={};fields.forEach((f,i)=>{if($('lab'+i).value!==''&&+$('lab'+i).value>=0)v[f]=+$('lab'+i).value});if(!$('labdate').value||!Object.keys(v).length)return;data.l.push({d:$('labdate').value,v});save()}function settings(){data.goal=Math.max(1,+$('goal').value||20);data.week=Math.max(1,+$('week').value||80);save()}function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='sake-backup.json';a.click()}async function restore(e){try{let x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.r)||!Array.isArray(x.l)||!(x.goal>0)||!(x.week>0))throw Error();if(confirm('現在の記録を置き換えますか？')){data=x;$('goal').value=x.goal;$('week').value=x.week;save()}}catch(e){alert('復元できません')}}render();if("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(console.warn);</script></html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>酒量記録</title>
+<meta name="description" content="日々の純アルコール量と酒代を記録するアプリ。データはこの端末内に保存されます。" />
+<!-- PWA / iPhone ホーム画面追加用 -->
+<meta name="theme-color" content="#171310" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="酒量記録" />
+<link rel="apple-touch-icon" href="data:image/png;base64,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" />
+<link rel="icon" type="image/png" sizes="192x192" href="data:image/png;base64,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" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="color-scheme" content="light dark" />
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#faf7f2;
+    --surface:#ffffff;
+    --surface2:#f3ede3;
+    --ink:#221c14;
+    --ink2:#6d6151;
+    --line:#e4dacb;
+    --amber:#b06f10;
+    --amber-strong:#96590a;
+    --amber-soft:#f7e8cd;
+    --danger:#c22e2e;
+    --danger-soft:#fbe7e4;
+    --ok:#3d7a44;
+    --ok-soft:#e4f0e2;
+    --radius:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#171310;
+      --surface:#221d18;
+      --surface2:#2b251f;
+      --ink:#f2ead9;
+      --ink2:#b3a68f;
+      --line:#3d352b;
+      --amber:#e2a63d;
+      --amber-strong:#f0bc58;
+      --amber-soft:#3d2f16;
+      --danger:#ff7a6e;
+      --danger-soft:#472320;
+      --ok:#8fce97;
+      --ok-soft:#22392a;
+    }
+  }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%; }
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    line-height:1.55;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){ min-height:2.25rem; }
+  button{ font:inherit; cursor:pointer; }
+  input,select{ font:inherit; color:var(--ink); }
+  .wrap{ max-width:640px; margin:0 auto; padding:0 16px 40px; }
+
+  header.top{ padding:22px 0 6px; }
+  header.top h1{ font-size:1.55rem; margin:0; letter-spacing:.02em; font-weight:800; }
+  header.top h1 .glass{ color:var(--amber); }
+  header.top p{ margin:4px 0 0; color:var(--ink2); font-size:.88rem; }
+
+  section{ margin-top:26px; }
+  section > h2{
+    font-size:1.02rem; margin:0 0 10px; font-weight:700;
+    display:flex; align-items:baseline; gap:8px;
+  }
+  section > h2 .sub{ font-size:.78rem; color:var(--ink2); font-weight:400; }
+
+  /* 日付セレクタ */
+  .databar{
+    display:flex; align-items:stretch; gap:8px;
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
+    padding:10px;
+  }
+  .databar .nav{
+    flex:0 0 auto; min-width:64px; border:1px solid var(--line); background:var(--surface2);
+    border-radius:10px; font-weight:700; color:var(--ink); padding:6px 8px;
+  }
+  .databar .nav:disabled{ opacity:.35; cursor:default; }
+  .databar .center{ flex:1 1 auto; text-align:center; min-width:0; }
+  .databar .dlabel{ font-size:1.08rem; font-weight:800; }
+  .databar .dlabel .today-tag{
+    font-size:.68rem; background:var(--amber); color:#fff; border-radius:99px;
+    padding:2px 8px; vertical-align:2px; margin-left:6px; font-weight:700;
+  }
+  .databar input[type="date"]{
+    width:100%; max-width:210px; margin-top:2px; border:none; background:transparent;
+    text-align:center; color:var(--ink2); font-size:.85rem; min-height:1.6rem;
+  }
+  .daytotal{ text-align:center; margin-top:10px; font-size:.92rem; color:var(--ink2); }
+  .daytotal strong{ color:var(--ink); font-size:1.25rem; }
+  .daytotal .yen{ margin-left:10px; }
+
+  .warn{
+    margin-top:10px; border-radius:10px; padding:10px 12px; font-size:.9rem; font-weight:700;
+    background:var(--danger-soft); color:var(--danger); border:1px solid var(--danger);
+    display:none;
+  }
+  .warn.show{ display:block; }
+  .oknote{
+    margin-top:10px; border-radius:10px; padding:10px 12px; font-size:.9rem;
+    background:var(--ok-soft); color:var(--ok); display:none;
+  }
+  .oknote.show{ display:block; }
+
+  /* タップパッド */
+  .pad{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .preset{
+    position:relative; border:1px solid var(--line); border-radius:var(--radius);
+    background:var(--surface); padding:12px 12px 10px; color:var(--ink);
+    display:flex; flex-direction:column; min-height:96px;
+    transition:transform .06s ease, border-color .15s ease;
+  }
+  .preset:active{ transform:scale(.98); border-color:var(--amber); }
+  .preset .pmain{
+    background:none; border:none; text-align:left; color:inherit; padding:0;
+    display:flex; flex-direction:column; gap:2px; flex:1 1 auto; min-height:0;
+  }
+  .preset .pname{ font-weight:800; font-size:1rem; padding-right:40px; }
+  .preset .pspec{ font-size:.78rem; color:var(--ink2); }
+  .preset .pgram{ font-size:.92rem; font-weight:700; color:var(--amber-strong); margin-top:auto; }
+  .preset .pprice{ font-size:.78rem; color:var(--ink2); }
+  .preset .badge{
+    position:absolute; top:10px; right:10px; min-width:30px; height:30px; padding:0 7px;
+    border-radius:99px; background:var(--amber); color:#fff; font-weight:800; font-size:.95rem;
+    display:none; align-items:center; justify-content:center;
+  }
+  .preset.has .badge{ display:flex; }
+  .preset .minus{
+    margin-top:8px; align-self:flex-start; border:1px solid var(--line); background:var(--surface2);
+    color:var(--ink); border-radius:8px; padding:4px 12px; font-size:.82rem; font-weight:700;
+    min-height:2.25rem; min-width:64px;
+  }
+  .preset .minus:disabled{ opacity:.35; }
+  .pad-note{ font-size:.8rem; color:var(--ink2); margin-top:8px; }
+
+  /* 集計 */
+  .stats{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stat{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:12px 14px;
+  }
+  .stat .slabel{ font-size:.8rem; color:var(--ink2); font-weight:700; }
+  .stat .sbig{ font-size:1.45rem; font-weight:800; margin-top:2px; }
+  .stat .sbig small{ font-size:.85rem; font-weight:600; color:var(--ink2); }
+  .stat .ssub{ font-size:.85rem; color:var(--ink2); margin-top:2px; }
+  .stat.over .sbig{ color:var(--danger); }
+  .weekwarn{
+    margin-top:10px; border-radius:10px; padding:10px 12px; font-size:.9rem; font-weight:700;
+    background:var(--danger-soft); color:var(--danger); border:1px solid var(--danger); display:none;
+  }
+  .weekwarn.show{ display:block; }
+
+  /* グラフ */
+  .chartbox{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px 10px 8px;
+  }
+  .chartbox svg{ width:100%; height:auto; display:block; }
+  .chart-legend{ display:flex; gap:16px; font-size:.78rem; color:var(--ink2); padding:6px 6px 4px; flex-wrap:wrap; }
+  .chart-legend .dot{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+
+  /* フォーム */
+  form.manual, .panel{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px;
+  }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .field{ display:flex; flex-direction:column; gap:4px; }
+  .field.full{ grid-column:1 / -1; }
+  .field label{ font-size:.8rem; font-weight:700; color:var(--ink2); }
+  .field input{
+    border:1px solid var(--line); border-radius:9px; background:var(--bg);
+    padding:8px 10px; width:100%;
+  }
+  .calc-preview{ font-size:.88rem; color:var(--amber-strong); font-weight:700; min-height:1.4em; }
+  .btn-primary{
+    width:100%; margin-top:12px; background:var(--amber); color:#fff; border:none;
+    border-radius:10px; padding:12px; font-weight:800; font-size:1rem; min-height:3rem;
+  }
+  .btn-primary:active{ background:var(--amber-strong); }
+  .btn-ghost{
+    width:100%; margin-top:8px; background:transparent; color:var(--ink2); border:1px solid var(--line);
+    border-radius:10px; padding:10px; font-weight:700; display:none;
+  }
+  .btn-ghost.show{ display:block; }
+
+  /* 履歴 */
+  .day-group{ margin-top:14px; }
+  .day-group:first-child{ margin-top:2px; }
+  .day-head{
+    display:flex; justify-content:space-between; align-items:baseline; gap:10px;
+    font-weight:800; font-size:.95rem; border-bottom:2px solid var(--line); padding-bottom:4px;
+  }
+  .day-head .dtotal{ font-size:.82rem; color:var(--ink2); font-weight:600; white-space:nowrap; }
+  .day-head .dtotal.over{ color:var(--danger); font-weight:800; }
+  .rec{
+    display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line);
+  }
+  .rec:last-child{ border-bottom:none; }
+  .rec .r-main{ flex:1 1 auto; min-width:0; }
+  .rec .r-name{ font-weight:700; }
+  .rec .r-meta{ font-size:.78rem; color:var(--ink2); }
+  .rec .r-gram{ font-weight:800; white-space:nowrap; }
+  .rec .r-gram small{ display:block; text-align:right; font-size:.75rem; color:var(--ink2); font-weight:600; }
+  .icon-btn{
+    flex:0 0 auto; min-width:44px; min-height:44px; border:1px solid var(--line); border-radius:9px;
+    background:var(--surface2); color:var(--ink); font-size:.8rem; font-weight:700; padding:4px 8px;
+  }
+  .icon-btn.del{ color:var(--danger); }
+  .empty{ color:var(--ink2); font-size:.9rem; padding:14px 4px; text-align:center; }
+
+  /* 設定リスト */
+  .prow{
+    display:grid; grid-template-columns:1fr 1fr 1fr 44px; gap:6px; align-items:end;
+    padding:10px 0; border-bottom:1px solid var(--line);
+  }
+  .prow .field.name{ grid-column:1 / -1; }
+  .prow:last-of-type{ border-bottom:none; }
+  .prow .field label{ font-size:.7rem; }
+  .prow input{
+    border:1px solid var(--line); border-radius:8px; background:var(--bg); padding:7px 8px; width:100%;
+  }
+  .prow .pdel{ min-height:2.4rem; }
+  .btn-sub{
+    margin-top:10px; background:var(--surface2); border:1px solid var(--line); color:var(--ink);
+    border-radius:10px; padding:10px 14px; font-weight:700; min-height:2.75rem;
+  }
+  .goal-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .io-row{ display:flex; gap:10px; flex-wrap:wrap; margin-top:4px; }
+  .io-row .btn-sub{ margin-top:0; flex:1 1 150px; text-align:center; }
+  .file-label{
+    display:flex; align-items:center; justify-content:center;
+  }
+  .msg{ font-size:.85rem; margin-top:10px; min-height:1.3em; color:var(--ok); font-weight:700; }
+  .msg.err{ color:var(--danger); }
+  details.more{ margin-top:26px; }
+  details.more summary{
+    font-weight:700; font-size:.95rem; padding:10px 2px; cursor:pointer; color:var(--ink);
+  }
+  .fineprint{ font-size:.8rem; color:var(--ink2); margin-top:14px; }
+  .danger-zone{ margin-top:18px; border-top:1px solid var(--line); padding-top:12px; }
+  .btn-danger{
+    background:transparent; border:1px solid var(--danger); color:var(--danger);
+    border-radius:10px; padding:10px 14px; font-weight:700; min-height:2.75rem;
+  }
+  @media (max-width:380px){
+    .stats{ grid-template-columns:1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <h1><span class="glass">酒量</span>記録</h1>
+    <p>タップで記録、純アルコール量と酒代を自動集計します。</p>
+  </header>
+
+  <!-- 日付とタップパッド -->
+  <section aria-label="記録">
+    <div class="databar">
+      <button type="button" class="nav" id="btnPrev" aria-label="前日へ">◀ 前日</button>
+      <div class="center">
+        <div class="dlabel"><span id="dateLabel">―</span><span class="today-tag" id="todayTag" hidden>今日</span></div>
+        <input type="date" id="dateInput" aria-label="日付を選ぶ" />
+      </div>
+      <button type="button" class="nav" id="btnNext" aria-label="翌日へ">翌日 ▶</button>
+    </div>
+    <div class="daytotal" id="dayTotal"></div>
+    <div class="warn" id="dayWarn" role="alert"></div>
+    <div class="oknote" id="dayOk"></div>
+
+    <h2 style="margin-top:22px;">タップで1杯 <span class="sub">ボタンを押すたびに上の日付へ加算されます</span></h2>
+    <div class="pad" id="pad"></div>
+    <p class="pad-note">押し間違えたら各ボタンの「−1杯」で取り消せます。単価・量・度数は下の「プリセット編集」で変更できます。</p>
+  </section>
+
+  <!-- 集計 -->
+  <section aria-label="集計">
+    <h2>集計</h2>
+    <div class="stats">
+      <div class="stat" id="statWeek">
+        <div class="slabel">今週（月〜日）</div>
+        <div class="sbig"><span id="weekGram">0</span><small> g</small></div>
+        <div class="ssub">酒代 <span id="weekYen">¥0</span> ／ 上限 <span id="weekGoal">―</span>g</div>
+      </div>
+      <div class="stat">
+        <div class="slabel">今月</div>
+        <div class="sbig"><span id="monthGram">0</span><small> g</small></div>
+        <div class="ssub">酒代 <span id="monthYen">¥0</span></div>
+      </div>
+      <div class="stat">
+        <div class="slabel">休肝日（今週）</div>
+        <div class="sbig"><span id="restWeek">0</span><small> 日</small></div>
+        <div class="ssub">今日を除く・月曜から昨日まで</div>
+      </div>
+      <div class="stat">
+        <div class="slabel">休肝日（今月）</div>
+        <div class="sbig"><span id="restMonth">0</span><small> 日</small></div>
+        <div class="ssub">今日を除く・1日から昨日まで</div>
+      </div>
+    </div>
+    <div class="weekwarn" id="weekWarn" role="alert"></div>
+  </section>
+
+  <!-- グラフ -->
+  <section aria-label="推移グラフ">
+    <h2>直近30日の推移 <span class="sub">純アルコール量（g）</span></h2>
+    <div class="chartbox">
+      <div id="chart"></div>
+      <div class="chart-legend">
+        <span><span class="dot" style="background:var(--amber)"></span>1日の量</span>
+        <span><span class="dot" style="background:var(--danger)"></span>目標超過</span>
+        <span><span class="dot" style="background:var(--danger); height:3px; border-radius:2px;"></span>1日の上限ライン</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 手入力 -->
+  <section aria-label="手入力">
+    <h2 id="formTitle">手入力で記録</h2>
+    <form class="manual" id="manualForm">
+      <div class="grid2">
+        <div class="field full">
+          <label for="fName">名前</label>
+          <input id="fName" type="text" placeholder="例：生ビール" autocomplete="off" required />
+        </div>
+        <div class="field">
+          <label for="fDate">日付</label>
+          <input id="fDate" type="date" required />
+        </div>
+        <div class="field">
+          <label for="fTime">時刻（任意）</label>
+          <input id="fTime" type="time" />
+        </div>
+        <div class="field">
+          <label for="fMl">量（ml）</label>
+          <input id="fMl" type="number" inputmode="decimal" min="0" step="any" placeholder="350" required />
+        </div>
+        <div class="field">
+          <label for="fAbv">度数（%）</label>
+          <input id="fAbv" type="number" inputmode="decimal" min="0" max="100" step="any" placeholder="5" required />
+        </div>
+        <div class="field">
+          <label for="fCups">杯数</label>
+          <input id="fCups" type="number" inputmode="numeric" min="1" step="1" value="1" required />
+        </div>
+        <div class="field">
+          <label for="fPrice">単価（1杯・円）</label>
+          <input id="fPrice" type="number" inputmode="numeric" min="0" step="1" value="0" />
+        </div>
+        <div class="field full">
+          <div class="calc-preview" id="calcPreview"></div>
+        </div>
+      </div>
+      <button type="submit" class="btn-primary" id="formSubmit">記録する</button>
+      <button type="button" class="btn-ghost" id="formCancel">編集をやめる</button>
+    </form>
+  </section>
+
+  <!-- 履歴 -->
+  <section aria-label="履歴">
+    <h2>履歴 <span class="sub">新しい日付から表示</span></h2>
+    <div id="history"></div>
+  </section>
+
+  <details class="more">
+    <summary>プリセット編集・目標設定・データ入出力</summary>
+
+    <section aria-label="プリセット編集">
+      <h2>プリセット編集</h2>
+      <div class="panel">
+        <div id="presetList"></div>
+        <button type="button" class="btn-sub" id="btnAddPreset">＋ プリセットを追加</button>
+        <div class="msg" id="presetMsg"></div>
+      </div>
+    </section>
+
+    <section aria-label="目標設定">
+      <h2>目標設定</h2>
+      <div class="panel">
+        <div class="goal-grid">
+          <div class="field">
+            <label for="gDaily">1日の上限（純アルコール g）</label>
+            <input id="gDaily" type="number" inputmode="decimal" min="1" step="any" />
+          </div>
+          <div class="field">
+            <label for="gWeekly">週の上限（純アルコール g）</label>
+            <input id="gWeekly" type="number" inputmode="decimal" min="1" step="any" />
+          </div>
+        </div>
+        <button type="button" class="btn-sub" id="btnSaveGoals">目標を保存</button>
+        <div class="msg" id="goalMsg"></div>
+      </div>
+    </section>
+
+    <section aria-label="データ入出力">
+      <h2>データ入出力（CSV）</h2>
+      <div class="panel">
+        <div class="io-row">
+          <button type="button" class="btn-sub" id="btnExport">CSVを書き出す</button>
+          <label class="btn-sub file-label" for="importFile">CSVを読み込む</label>
+          <input type="file" id="importFile" accept=".csv,text/csv" hidden />
+        </div>
+        <div class="msg" id="ioMsg"></div>
+        <p class="fineprint">列は「日付,時刻,名前,量ml,度数%,杯数,単価円,純アルコールg,金額円」です。読み込むと既存の記録に<strong>追加</strong>されます（重複チェックはしません）。</p>
+        <div class="danger-zone">
+          <button type="button" class="btn-danger" id="btnWipe">記録をすべて削除</button>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="GitHub Pages 用ファイル">
+      <h2>GitHub Pages 用ファイル</h2>
+      <div class="panel">
+        <p class="fineprint" style="margin-top:0;">このページを GitHub Pages に置くときは、index.html と一緒に下の3ファイルを同じ場所へアップロードしてください（アイコン画像3点も同梱）。iPhone の Safari で開き「ホーム画面に追加」するとアプリのように使えます。</p>
+        <div class="io-row">
+          <button type="button" class="btn-sub" id="btnDlSw">sw.js を保存</button>
+          <button type="button" class="btn-sub" id="btnDlManifest">manifest を保存</button>
+        </div>
+      </div>
+    </section>
+  </details>
+
+  <p class="fineprint">純アルコール量の計算：量（ml）× 度数（%）÷ 100 × 0.8（g）。記録はこの端末のブラウザ内（localStorage）に保存され、外部へ送信されません。ブラウザのデータを消すと記録も消えるため、大事な記録は CSV で書き出して保管してください。</p>
+</div>
+
+<script>
+'use strict';
+/* ================= データ ================= */
+var LS_KEY = 'jiuryo-kiroku-v1';
+
+var DEFAULT_PRESETS = [
+  { id:'p-hb',   name:'ハイボール',       ml:30,  abv:40, price:0 },
+  { id:'p-hbk',  name:'ハイボール濃いめ', ml:45,  abv:40, price:0 },
+  { id:'p-w120', name:'ワイン 120ml',     ml:120, abv:12, price:0 },
+  { id:'p-w375', name:'ワイン 375ml',     ml:375, abv:12, price:0 },
+  { id:'p-w750', name:'ワイン 750ml',     ml:750, abv:12, price:0 },
+  { id:'p-sho',  name:'焼酎お湯割 120ml', ml:120, abv:15, price:0 },
+  { id:'p-beer', name:'ビール 300ml',     ml:300, abv:5,  price:0 },
+  { id:'p-sake', name:'日本酒 120ml',     ml:120, abv:15, price:0 }
+];
+var DEFAULT_GOALS = { daily: 40, weekly: 200 };
+
+var state = loadState();
+var selectedDate = todayStr();
+var editingId = null;
+
+function loadState(){
+  try{
+    var raw = localStorage.getItem(LS_KEY);
+    if(raw){
+      var s = JSON.parse(raw);
+      if(s && Array.isArray(s.records) && Array.isArray(s.presets) && s.goals){
+        return s;
+      }
+    }
+  }catch(e){}
+  return {
+    records: [],
+    presets: DEFAULT_PRESETS.map(function(p){ return Object.assign({}, p); }),
+    goals: Object.assign({}, DEFAULT_GOALS)
+  };
+}
+function saveState(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){}
+}
+function uid(){
+  return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+/* ================= 日付ユーティリティ ================= */
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function toStr(d){
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function todayStr(){ return toStr(new Date()); }
+function parseDate(s){
+  var p = s.split('-');
+  return new Date(+p[0], +p[1] - 1, +p[2]);
+}
+function addDays(s, n){
+  var d = parseDate(s);
+  d.setDate(d.getDate() + n);
+  return toStr(d);
+}
+var WDAYS = ['日','月','火','水','木','金','土'];
+function dateLabel(s){
+  var d = parseDate(s);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WDAYS[d.getDay()] + '）';
+}
+function weekStart(s){ /* 月曜始まり */
+  var d = parseDate(s);
+  var diff = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - diff);
+  return toStr(d);
+}
+function nowTimeStr(){
+  var n = new Date();
+  return pad2(n.getHours()) + ':' + pad2(n.getMinutes());
+}
+
+/* ================= 計算 ================= */
+function gramOf(ml, abv, cups){ return ml * abv / 100 * 0.8 * cups; }
+function recGram(r){ return gramOf(r.ml, r.abv, r.cups); }
+function recYen(r){ return (r.price || 0) * r.cups; }
+function fmtG(g){ return (Math.round(g * 10) / 10).toLocaleString('ja-JP', { maximumFractionDigits: 1 }); }
+function fmtYen(y){ return '¥' + Math.round(y).toLocaleString('ja-JP'); }
+
+function dayRecords(dateStr){
+  return state.records.filter(function(r){ return r.date === dateStr; });
+}
+function dayTotal(dateStr){
+  var g = 0, y = 0;
+  dayRecords(dateStr).forEach(function(r){ g += recGram(r); y += recYen(r); });
+  return { gram: g, yen: y };
+}
+function rangeTotal(fromStr, toStr){ /* from〜to 両端含む */
+  var g = 0, y = 0;
+  state.records.forEach(function(r){
+    if(r.date >= fromStr && r.date <= toStr){ g += recGram(r); y += recYen(r); }
+  });
+  return { gram: g, yen: y };
+}
+function restDays(fromStr, toStr){ /* 期間内で記録ゼロの日数 */
+  var count = 0, d = fromStr;
+  while(d <= toStr){
+    if(dayRecords(d).length === 0) count++;
+    d = addDays(d, 1);
+  }
+  return count;
+}
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+  });
+}
+</script>
+<script>
+'use strict';
+/* ================= 描画 ================= */
+var $ = function(id){ return document.getElementById(id); };
+
+function render(){
+  renderDateBar();
+  renderPad();
+  renderStats();
+  renderChart();
+  renderHistory();
+}
+
+function renderDateBar(){
+  var t = todayStr();
+  $('dateLabel').textContent = dateLabel(selectedDate);
+  $('todayTag').hidden = selectedDate !== t;
+  $('dateInput').value = selectedDate;
+  $('dateInput').max = t;
+  $('btnNext').disabled = selectedDate >= t;
+
+  var tot = dayTotal(selectedDate);
+  var cups = 0;
+  dayRecords(selectedDate).forEach(function(r){ cups += r.cups; });
+  $('dayTotal').innerHTML =
+    '純アルコール <strong>' + fmtG(tot.gram) + 'g</strong>' +
+    '<span class="yen">酒代 ' + fmtYen(tot.yen) + '</span>' +
+    '<span class="yen">' + cups + '杯</span>';
+
+  var warn = $('dayWarn'), ok = $('dayOk');
+  if(tot.gram > state.goals.daily){
+    warn.textContent = '⚠ 1日の上限（' + fmtG(state.goals.daily) + 'g）を超えています。超過 ' + fmtG(tot.gram - state.goals.daily) + 'g です。';
+    warn.classList.add('show');
+    ok.classList.remove('show');
+  } else if(tot.gram > 0){
+    warn.classList.remove('show');
+    ok.textContent = '1日の上限まで あと ' + fmtG(state.goals.daily - tot.gram) + 'g です。';
+    ok.classList.add('show');
+  } else {
+    warn.classList.remove('show');
+    ok.classList.remove('show');
+  }
+}
+
+function presetCountOn(presetId, dateStr){
+  var n = 0;
+  state.records.forEach(function(r){
+    if(r.presetId === presetId && r.date === dateStr) n += r.cups;
+  });
+  return n;
+}
+
+function renderPad(){
+  var pad = $('pad');
+  pad.innerHTML = '';
+  state.presets.forEach(function(p){
+    var count = presetCountOn(p.id, selectedDate);
+    var g = gramOf(p.ml, p.abv, 1);
+    var cell = document.createElement('div');
+    cell.className = 'preset' + (count > 0 ? ' has' : '');
+
+    var main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'pmain';
+    main.setAttribute('aria-label', p.name + ' を1杯追加');
+    main.innerHTML =
+      '<span class="pname">' + esc(p.name) + '</span>' +
+      '<span class="pspec">' + p.ml + 'ml ・ ' + p.abv + '%</span>' +
+      '<span class="pgram">1杯 ' + fmtG(g) + 'g</span>' +
+      '<span class="pprice">' + (p.price > 0 ? '単価 ' + fmtYen(p.price) : '単価 未設定') + '</span>';
+    main.addEventListener('click', function(){ addPresetCup(p.id, 1); });
+
+    var badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = count;
+
+    var minus = document.createElement('button');
+    minus.type = 'button';
+    minus.className = 'minus';
+    minus.textContent = '−1杯';
+    minus.disabled = count === 0;
+    minus.setAttribute('aria-label', p.name + ' を1杯減らす');
+    minus.addEventListener('click', function(){ addPresetCup(p.id, -1); });
+
+    cell.appendChild(main);
+    cell.appendChild(badge);
+    cell.appendChild(minus);
+    pad.appendChild(cell);
+  });
+  if(state.presets.length === 0){
+    pad.innerHTML = '<p class="empty">プリセットがありません。下の「プリセット編集」から追加してください。</p>';
+  }
+}
+
+function addPresetCup(presetId, delta){
+  var p = null;
+  state.presets.forEach(function(x){ if(x.id === presetId) p = x; });
+  if(!p) return;
+  var existing = null;
+  state.records.forEach(function(r){
+    if(r.presetId === presetId && r.date === selectedDate) existing = r;
+  });
+  if(delta > 0){
+    if(existing){
+      existing.cups += 1;
+    } else {
+      state.records.push({
+        id: uid(),
+        date: selectedDate,
+        time: selectedDate === todayStr() ? nowTimeStr() : '',
+        name: p.name, ml: p.ml, abv: p.abv, cups: 1, price: p.price || 0,
+        presetId: presetId
+      });
+    }
+  } else {
+    if(!existing) return;
+    existing.cups -= 1;
+    if(existing.cups <= 0){
+      state.records = state.records.filter(function(r){ return r.id !== existing.id; });
+    }
+  }
+  saveState();
+  render();
+}
+
+function renderStats(){
+  var t = todayStr();
+  var ws = weekStart(t);
+  var we = addDays(ws, 6);
+  var wk = rangeTotal(ws, we);
+  $('weekGram').textContent = fmtG(wk.gram);
+  $('weekYen').textContent = fmtYen(wk.yen);
+  $('weekGoal').textContent = fmtG(state.goals.weekly);
+  $('statWeek').classList.toggle('over', wk.gram > state.goals.weekly);
+  var ww = $('weekWarn');
+  if(wk.gram > state.goals.weekly){
+    ww.textContent = '⚠ 今週の累計が週の上限（' + fmtG(state.goals.weekly) + 'g）を超えています。超過 ' + fmtG(wk.gram - state.goals.weekly) + 'g です。';
+    ww.classList.add('show');
+  } else {
+    ww.classList.remove('show');
+  }
+
+  var ms = t.slice(0, 8) + '01';
+  var mo = rangeTotal(ms, t);
+  $('monthGram').textContent = fmtG(mo.gram);
+  $('monthYen').textContent = fmtYen(mo.yen);
+
+  var yesterday = addDays(t, -1);
+  $('restWeek').textContent = (yesterday >= ws) ? restDays(ws, yesterday) : 0;
+  $('restMonth').textContent = (yesterday >= ms) ? restDays(ms, yesterday) : 0;
+}
+
+function renderChart(){
+  var t = todayStr();
+  var days = [];
+  for(var i = 29; i >= 0; i--){
+    var d = addDays(t, -i);
+    days.push({ date: d, gram: dayTotal(d).gram });
+  }
+  var goal = state.goals.daily;
+  var maxV = goal * 1.25;
+  days.forEach(function(x){ if(x.gram > maxV) maxV = x.gram; });
+  maxV = Math.ceil(maxV / 10) * 10 || 10;
+
+  var W = 600, H = 190, PL = 34, PR = 6, PT = 12, PB = 24;
+  var iw = W - PL - PR, ih = H - PT - PB;
+  var bw = iw / 30;
+  var y = function(v){ return PT + ih - (v / maxV) * ih; };
+
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="直近30日の純アルコール量グラフ">';
+  /* 目盛り */
+  [0, 0.5, 1].forEach(function(f){
+    var v = maxV * f, yy = y(v);
+    s += '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy + '" stroke="var(--line)" stroke-width="1"/>';
+    s += '<text x="' + (PL - 5) + '" y="' + (yy + 4) + '" text-anchor="end" font-size="10" fill="var(--ink2)">' + Math.round(v) + '</text>';
+  });
+  /* バー */
+  days.forEach(function(x, idx){
+    var bx = PL + idx * bw + bw * 0.18;
+    var bwid = bw * 0.64;
+    var over = x.gram > goal;
+    var color = over ? 'var(--danger)' : 'var(--amber)';
+    if(x.gram > 0){
+      s += '<rect x="' + bx.toFixed(1) + '" y="' + y(x.gram).toFixed(1) + '" width="' + bwid.toFixed(1) +
+           '" height="' + (y(0) - y(x.gram)).toFixed(1) + '" rx="2" fill="' + color + '">' +
+           '<title>' + dateLabel(x.date) + '：' + fmtG(x.gram) + 'g</title></rect>';
+    } else {
+      s += '<rect x="' + bx.toFixed(1) + '" y="' + (y(0) - 2) + '" width="' + bwid.toFixed(1) + '" height="2" fill="var(--line)">' +
+           '<title>' + dateLabel(x.date) + '：0g（休肝日）</title></rect>';
+    }
+    if(idx % 5 === 0 || idx === 29){
+      var d = parseDate(x.date);
+      s += '<text x="' + (PL + idx * bw + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="var(--ink2)">' +
+           (d.getMonth() + 1) + '/' + d.getDate() + '</text>';
+    }
+  });
+  /* 目標ライン */
+  var gy = y(goal);
+  s += '<line x1="' + PL + '" y1="' + gy + '" x2="' + (W - PR) + '" y2="' + gy + '" stroke="var(--danger)" stroke-width="2" stroke-dasharray="6 4"/>';
+  s += '<text x="' + (W - PR) + '" y="' + (gy - 5) + '" text-anchor="end" font-size="10" fill="var(--danger)">上限 ' + fmtG(goal) + 'g</text>';
+  s += '</svg>';
+  $('chart').innerHTML = s;
+}
+
+function renderHistory(){
+  var box = $('history');
+  var dates = {};
+  state.records.forEach(function(r){ dates[r.date] = true; });
+  var list = Object.keys(dates).sort().reverse();
+  if(list.length === 0){
+    box.innerHTML = '<p class="empty">まだ記録がありません。上のボタンをタップして記録しましょう。</p>';
+    return;
+  }
+  var html = '';
+  list.forEach(function(d){
+    var tot = dayTotal(d);
+    var over = tot.gram > state.goals.daily;
+    var recs = dayRecords(d).slice().sort(function(a, b){
+      return (a.time || '99') < (b.time || '99') ? -1 : 1;
+    });
+    html += '<div class="day-group"><div class="day-head"><span>' + dateLabel(d) + (d === todayStr() ? '（今日）' : '') +
+      '</span><span class="dtotal' + (over ? ' over' : '') + '">' + fmtG(tot.gram) + 'g ・ ' + fmtYen(tot.yen) + '</span></div>';
+    recs.forEach(function(r){
+      html += '<div class="rec"><div class="r-main">' +
+        '<div class="r-name">' + esc(r.name) + (r.time ? ' <span style="color:var(--ink2);font-size:.8rem;">' + esc(r.time) + '</span>' : '') + '</div>' +
+        '<div class="r-meta">' + r.ml + 'ml × ' + r.abv + '% × ' + r.cups + '杯' + (r.price > 0 ? ' ・ 単価 ' + fmtYen(r.price) : '') + '</div>' +
+        '</div>' +
+        '<div class="r-gram">' + fmtG(recGram(r)) + 'g<small>' + fmtYen(recYen(r)) + '</small></div>' +
+        '<button type="button" class="icon-btn" data-edit="' + r.id + '">編集</button>' +
+        '<button type="button" class="icon-btn del" data-del="' + r.id + '">削除</button>' +
+        '</div>';
+    });
+    html += '</div>';
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('[data-edit]').forEach(function(b){
+    b.addEventListener('click', function(){ startEdit(b.getAttribute('data-edit')); });
+  });
+  box.querySelectorAll('[data-del]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var id = b.getAttribute('data-del');
+      state.records = state.records.filter(function(r){ return r.id !== id; });
+      if(editingId === id) cancelEdit();
+      saveState(); render();
+    });
+  });
+}
+</script>
+<script>
+'use strict';
+/* ================= 日付セレクタ ================= */
+$('btnPrev').addEventListener('click', function(){
+  selectedDate = addDays(selectedDate, -1);
+  render();
+});
+$('btnNext').addEventListener('click', function(){
+  if(selectedDate < todayStr()){
+    selectedDate = addDays(selectedDate, 1);
+    render();
+  }
+});
+$('dateInput').addEventListener('change', function(){
+  var v = this.value;
+  if(!v) { renderDateBar(); return; }
+  if(v > todayStr()) v = todayStr();
+  selectedDate = v;
+  render();
+});
+
+/* ================= 手入力フォーム ================= */
+function updatePreview(){
+  var ml = parseFloat($('fMl').value), abv = parseFloat($('fAbv').value);
+  var cups = parseInt($('fCups').value, 10), price = parseFloat($('fPrice').value) || 0;
+  var box = $('calcPreview');
+  if(isFinite(ml) && isFinite(abv) && isFinite(cups) && cups > 0){
+    box.textContent = '純アルコール ' + fmtG(gramOf(ml, abv, cups)) + 'g' + (price > 0 ? ' ・ 酒代 ' + fmtYen(price * cups) : '');
+  } else {
+    box.textContent = '';
+  }
+}
+['fMl','fAbv','fCups','fPrice'].forEach(function(id){
+  $(id).addEventListener('input', updatePreview);
+});
+
+function resetForm(){
+  $('manualForm').reset();
+  $('fDate').value = selectedDate;
+  $('fDate').max = todayStr();
+  $('fCups').value = 1;
+  $('fPrice').value = 0;
+  updatePreview();
+}
+function cancelEdit(){
+  editingId = null;
+  $('formTitle').textContent = '手入力で記録';
+  $('formSubmit').textContent = '記録する';
+  $('formCancel').classList.remove('show');
+  resetForm();
+}
+function startEdit(id){
+  var r = null;
+  state.records.forEach(function(x){ if(x.id === id) r = x; });
+  if(!r) return;
+  editingId = id;
+  $('fName').value = r.name;
+  $('fDate').value = r.date;
+  $('fDate').max = todayStr();
+  $('fTime').value = r.time || '';
+  $('fMl').value = r.ml;
+  $('fAbv').value = r.abv;
+  $('fCups').value = r.cups;
+  $('fPrice').value = r.price || 0;
+  $('formTitle').textContent = '記録を編集';
+  $('formSubmit').textContent = '更新する';
+  $('formCancel').classList.add('show');
+  updatePreview();
+  selectedDate = r.date;
+  renderDateBar(); renderPad();
+  $('manualForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('formCancel').addEventListener('click', cancelEdit);
+
+$('manualForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var name = $('fName').value.trim();
+  var date = $('fDate').value;
+  var time = $('fTime').value || '';
+  var ml = parseFloat($('fMl').value);
+  var abv = parseFloat($('fAbv').value);
+  var cups = parseInt($('fCups').value, 10);
+  var price = parseFloat($('fPrice').value) || 0;
+  if(!name || !date || !(ml >= 0) || !(abv >= 0) || !(cups >= 1)) return;
+  if(date > todayStr()) date = todayStr();
+  if(editingId){
+    state.records.forEach(function(r){
+      if(r.id === editingId){
+        r.name = name; r.date = date; r.time = time;
+        r.ml = ml; r.abv = abv; r.cups = cups; r.price = price;
+        r.presetId = null;
+      }
+    });
+    cancelEdit();
+  } else {
+    state.records.push({
+      id: uid(), date: date, time: time, name: name,
+      ml: ml, abv: abv, cups: cups, price: price, presetId: null
+    });
+    selectedDate = date;
+    resetForm();
+    $('fDate').value = date;
+  }
+  saveState();
+  render();
+});
+
+/* ================= プリセット編集 ================= */
+function renderPresets(){
+  var box = $('presetList');
+  box.innerHTML = '';
+  state.presets.forEach(function(p, idx){
+    var row = document.createElement('div');
+    row.className = 'prow';
+    row.innerHTML =
+      '<div class="field name"><label>名前</label><input type="text" data-k="name" value="' + esc(p.name) + '"></div>' +
+      '<div class="field"><label>量 ml</label><input type="number" inputmode="decimal" min="0" step="any" data-k="ml" value="' + p.ml + '"></div>' +
+      '<div class="field"><label>度数 %</label><input type="number" inputmode="decimal" min="0" max="100" step="any" data-k="abv" value="' + p.abv + '"></div>' +
+      '<div class="field"><label>単価 円</label><input type="number" inputmode="numeric" min="0" step="1" data-k="price" value="' + (p.price || 0) + '"></div>' +
+      '<button type="button" class="icon-btn del pdel" aria-label="' + esc(p.name) + ' を削除">削除</button>';
+    row.querySelectorAll('input').forEach(function(inp){
+      inp.addEventListener('input', function(){
+        var k = inp.getAttribute('data-k');
+        if(k === 'name'){ p.name = inp.value; }
+        else {
+          var v = parseFloat(inp.value);
+          p[k] = isFinite(v) && v >= 0 ? v : 0;
+        }
+        saveState();
+        renderPad(); renderDateBar();
+      });
+      inp.addEventListener('change', function(){
+        if(inp.getAttribute('data-k') !== 'name'){
+          var v = parseFloat(inp.value);
+          inp.value = isFinite(v) && v >= 0 ? v : 0;
+        }
+        showMsg('presetMsg', 'プリセットを保存しました。');
+      });
+    });
+    row.querySelector('.pdel').addEventListener('click', function(){
+      state.presets.splice(idx, 1);
+      saveState();
+      renderPresets(); renderPad();
+      showMsg('presetMsg', 'プリセットを削除しました。');
+    });
+    box.appendChild(row);
+  });
+}
+$('btnAddPreset').addEventListener('click', function(){
+  state.presets.push({ id: 'p' + uid(), name: '新しいお酒', ml: 350, abv: 5, price: 0 });
+  saveState();
+  renderPresets(); renderPad();
+  showMsg('presetMsg', 'プリセットを追加しました。名前・量・度数・単価を入力してください。');
+});
+
+/* ================= 目標設定 ================= */
+function renderGoals(){
+  $('gDaily').value = state.goals.daily;
+  $('gWeekly').value = state.goals.weekly;
+}
+$('btnSaveGoals').addEventListener('click', function(){
+  var d = parseFloat($('gDaily').value), w = parseFloat($('gWeekly').value);
+  if(isFinite(d) && d > 0) state.goals.daily = d;
+  if(isFinite(w) && w > 0) state.goals.weekly = w;
+  saveState();
+  renderGoals(); render();
+  showMsg('goalMsg', '目標を保存しました。');
+});
+
+/* ================= メッセージ ================= */
+var msgTimers = {};
+function showMsg(id, text, isErr){
+  var el = $(id);
+  el.textContent = text;
+  el.classList.toggle('err', !!isErr);
+  if(msgTimers[id]) clearTimeout(msgTimers[id]);
+  msgTimers[id] = setTimeout(function(){ el.textContent = ''; }, 4000);
+}
+
+/* ================= CSV ================= */
+function csvEscape(v){
+  var s = String(v == null ? '' : v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function download(filename, text, mime){
+  var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+}
+$('btnExport').addEventListener('click', function(){
+  var lines = ['日付,時刻,名前,量ml,度数%,杯数,単価円,純アルコールg,金額円'];
+  var recs = state.records.slice().sort(function(a, b){
+    if(a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return (a.time || '') < (b.time || '') ? -1 : 1;
+  });
+  recs.forEach(function(r){
+    lines.push([
+      r.date, r.time || '', csvEscape(r.name), r.ml, r.abv, r.cups,
+      r.price || 0, (Math.round(recGram(r) * 10) / 10), recYen(r)
+    ].join(','));
+  });
+  download('jiuryo-' + todayStr() + '.csv', '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+  showMsg('ioMsg', recs.length + '件の記録を書き出しました。');
+});
+
+function parseCSV(text){
+  var rows = [], row = [], cur = '', inQ = false;
+  text = text.replace(/^﻿/, '');
+  for(var i = 0; i < text.length; i++){
+    var c = text[i];
+    if(inQ){
+      if(c === '"'){
+        if(text[i + 1] === '"'){ cur += '"'; i++; }
+        else inQ = false;
+      } else cur += c;
+    } else if(c === '"'){ inQ = true; }
+    else if(c === ','){ row.push(cur); cur = ''; }
+    else if(c === '\n'){ row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if(c !== '\r'){ cur += c; }
+  }
+  if(cur !== '' || row.length){ row.push(cur); rows.push(row); }
+  return rows;
+}
+$('importFile').addEventListener('change', function(){
+  var file = this.files && this.files[0];
+  this.value = '';
+  if(!file) return;
+  var reader = new FileReader();
+  reader.onload = function(){
+    try{
+      var rows = parseCSV(String(reader.result || ''));
+      var added = 0;
+      rows.forEach(function(cols, i){
+        if(i === 0 && !/^\d{4}-\d{2}-\d{2}$/.test((cols[0] || '').trim())) return; /* ヘッダー行 */
+        var date = (cols[0] || '').trim();
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+        if(date > todayStr()) return;
+        var ml = parseFloat(cols[3]), abv = parseFloat(cols[4]);
+        var cups = parseInt(cols[5], 10), price = parseFloat(cols[6]) || 0;
+        if(!(ml >= 0) || !(abv >= 0) || !(cups >= 1)) return;
+        state.records.push({
+          id: uid(), date: date, time: (cols[1] || '').trim(),
+          name: (cols[2] || 'お酒').trim() || 'お酒',
+          ml: ml, abv: abv, cups: cups, price: price, presetId: null
+        });
+        added++;
+      });
+      saveState(); render();
+      showMsg('ioMsg', added > 0 ? added + '件の記録を読み込みました。' : '読み込める記録がありませんでした。', added === 0);
+    }catch(e){
+      showMsg('ioMsg', 'CSVの読み込みに失敗しました。', true);
+    }
+  };
+  reader.readAsText(file, 'UTF-8');
+});
+
+/* 全削除（2段階確認） */
+var wipeArmed = false, wipeTimer = null;
+$('btnWipe').addEventListener('click', function(){
+  var btn = this;
+  if(!wipeArmed){
+    wipeArmed = true;
+    btn.textContent = '本当にすべて削除しますか？ もう一度押すと削除';
+    wipeTimer = setTimeout(function(){
+      wipeArmed = false;
+      btn.textContent = '記録をすべて削除';
+    }, 5000);
+    return;
+  }
+  clearTimeout(wipeTimer);
+  wipeArmed = false;
+  btn.textContent = '記録をすべて削除';
+  state.records = [];
+  cancelEdit();
+  saveState(); render();
+  showMsg('ioMsg', '記録をすべて削除しました。');
+});
+
+/* ================= GitHub Pages 用ファイルの保存 ================= */
+var SW_TEXT = [
+  "/* 酒量記録 service worker */",
+  "const CACHE_NAME = 'jiu-liang-ji-lu-v1';",
+  "const PRECACHE = ['./','./index.html','./manifest.webmanifest','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];",
+  "self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting())); });",
+  "self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });",
+  "self.addEventListener('fetch', (e) => {",
+  "  if (e.request.method !== 'GET') return;",
+  "  e.respondWith(caches.match(e.request).then((cached) => {",
+  "    const net = fetch(e.request).then((res) => {",
+  "      if (res && res.status === 200 && new URL(e.request.url).origin === self.location.origin) {",
+  "        const copy = res.clone();",
+  "        caches.open(CACHE_NAME).then((c) => c.put(e.request, copy));",
+  "      }",
+  "      return res;",
+  "    }).catch(() => cached);",
+  "    return cached || net;",
+  "  }));",
+  "});",
+  ""
+].join('\n');
+var MANIFEST_TEXT = JSON.stringify({
+  name: '酒量記録', short_name: '酒量記録', lang: 'ja',
+  description: '日々の純アルコール量と酒代を記録するアプリ',
+  start_url: './index.html', scope: './', display: 'standalone',
+  orientation: 'portrait', background_color: '#171310', theme_color: '#171310',
+  icons: [
+    { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: 'apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' }
+  ]
+}, null, 2);
+$('btnDlSw').addEventListener('click', function(){
+  download('sw.js', SW_TEXT, 'text/javascript;charset=utf-8');
+});
+$('btnDlManifest').addEventListener('click', function(){
+  download('manifest.webmanifest', MANIFEST_TEXT, 'application/manifest+json;charset=utf-8');
+});
+
+/* ================= 初期化 ================= */
+resetForm();
+renderGoals();
+renderPresets();
+render();
+</script>
+<script>
+/* PWA: service worker の登録（sw.js が同じ場所にある場合のみ有効） */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {
+      /* sw.js が無い環境では何もしない */
+    });
+  });
+}
+</script>
+</body>
+</html>
